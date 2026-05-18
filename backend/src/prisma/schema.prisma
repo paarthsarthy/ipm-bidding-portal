@@ -1,0 +1,231 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Student {
+  student_id              String    @id @default(uuid())
+  roll_number             String    @unique @db.VarChar(20)
+  name                    String    @db.VarChar(100)
+  email                   String    @unique @db.VarChar(100)
+  section                 String    @db.Char(1)
+  password_hash           String    @db.VarChar(255)
+  is_thesis_eligible      Boolean   @default(false)
+  base_points             Int       @default(1000)
+  penalty_points          Int       @default(0)
+  thesis_prebid_response  Boolean?
+  cis_prebid_response     Boolean?
+  final_bid_submitted_at  DateTime?
+  created_at              DateTime  @default(now())
+
+  area_interest_responses  AreaInterestResponse[]
+  prebid_responses         PrebidResponse[]
+  final_bid_responses      FinalBidResponse[]
+  allocations              Allocation[]
+  audit_logs               AuditLog[]
+  notifications            Notification[]
+
+  @@map("students")
+}
+
+model Admin {
+  admin_id      String   @id @default(uuid())
+  username      String   @unique @db.VarChar(50)
+  password_hash String   @db.VarChar(255)
+  name          String   @db.VarChar(100)
+  created_at    DateTime @default(now())
+
+  notifications  Notification[]
+  audit_logs     AuditLog[]
+
+  @@map("admins")
+}
+
+model Area {
+  area_id                 String   @id @default(uuid())
+  area_name               String   @db.VarChar(100)
+  has_historical_courses  Boolean  @default(true)
+
+  courses                  Course[]
+  area_interest_responses  AreaInterestResponse[]
+
+  @@map("areas")
+}
+
+enum CourseType {
+  ACADEMIC
+  WORKSHOP
+}
+
+enum SectionType {
+  ONE_SECTION
+  TWO_SECTION
+}
+
+model Course {
+  course_id             String      @id @default(uuid())
+  course_name           String      @db.VarChar(150)
+  area_id               String
+  credits               Int
+  course_type           CourseType
+  section_type          SectionType
+  is_mandatory_pair     Boolean     @default(false)
+  mandatory_pair_group  Int?
+  min_bid_points        Int         @default(0)
+  auto_deduct_points    Int         @default(0)
+  max_seats             Int         @default(80)
+  is_active             Boolean     @default(true)
+  created_at            DateTime    @default(now())
+
+  area                  Area              @relation(fields: [area_id], references: [area_id])
+  prebid_responses      PrebidResponse[]
+  final_bid_responses   FinalBidResponse[]
+  allocations           Allocation[]
+
+  @@map("courses")
+}
+
+enum PhaseName {
+  AREA_INTEREST
+  PRE_BIDDING
+  FINAL_BIDDING
+}
+
+model BiddingPhase {
+  phase_id    String    @id @default(uuid())
+  phase_name  PhaseName @unique
+  is_open     Boolean   @default(false)
+  opened_at   DateTime?
+  closed_at   DateTime?
+  admin_note  String?   @db.Text
+
+  @@map("bidding_phases")
+}
+
+model AreaInterestResponse {
+  response_id  String   @id @default(uuid())
+  student_id   String
+  area_id      String
+  rank         Int
+  submitted_at DateTime @default(now())
+
+  student  Student  @relation(fields: [student_id], references: [student_id])
+  area     Area     @relation(fields: [area_id], references: [area_id])
+
+  @@unique([student_id, area_id])
+  @@map("area_interest_responses")
+}
+
+model PrebidResponse {
+  response_id   String   @id @default(uuid())
+  student_id    String
+  course_id     String
+  is_interested Boolean
+  submitted_at  DateTime @default(now())
+
+  student  Student  @relation(fields: [student_id], references: [student_id])
+  course   Course   @relation(fields: [course_id], references: [course_id])
+
+  @@unique([student_id, course_id])
+  @@map("prebid_responses")
+}
+
+model FinalBidResponse {
+  response_id    String   @id @default(uuid())
+  student_id     String
+  course_id      String
+  bid_points     Int
+  is_auto_deduct Boolean  @default(false)
+  submitted_at   DateTime @default(now())
+
+  student  Student  @relation(fields: [student_id], references: [student_id])
+  course   Course   @relation(fields: [course_id], references: [course_id])
+
+  @@unique([student_id, course_id])
+  @@map("final_bid_responses")
+}
+
+enum AllocationStatus {
+  ALLOCATED
+  WAITLISTED
+  REJECTED
+  MAKEUP_ROUND
+}
+
+model Allocation {
+  allocation_id  String           @id @default(uuid())
+  student_id     String
+  course_id      String
+  status         AllocationStatus
+  allocated_at   DateTime         @default(now())
+  is_published   Boolean          @default(false)
+
+  student  Student  @relation(fields: [student_id], references: [student_id])
+  course   Course   @relation(fields: [course_id], references: [course_id])
+
+  @@map("allocations")
+}
+
+enum NotificationTarget {
+  ALL
+  INDIVIDUAL
+  GROUP
+}
+
+model Notification {
+  notification_id  String             @id @default(uuid())
+  title            String             @db.VarChar(200)
+  body             String             @db.Text
+  target           NotificationTarget
+  student_id       String?
+  sent_by_admin_id String
+  sent_at          DateTime?
+  created_at       DateTime           @default(now())
+
+  sent_by  Admin    @relation(fields: [sent_by_admin_id], references: [admin_id])
+  student  Student? @relation(fields: [student_id], references: [student_id])
+
+  @@map("notifications")
+}
+
+enum ActorType {
+  STUDENT
+  ADMIN
+}
+
+model AuditLog {
+  log_id      String    @id @default(uuid())
+  actor_type  ActorType
+  actor_id    String
+  action      String    @db.VarChar(100)
+  metadata    Json
+  ip_address  String    @db.VarChar(50)
+  timestamp   DateTime  @default(now())
+
+  student  Student? @relation(fields: [actor_id], references: [student_id], map: "audit_log_student_fk")
+  admin    Admin?   @relation(fields: [actor_id], references: [admin_id], map: "audit_log_admin_fk")
+
+  @@map("audit_log")
+}
+
+model Hyperparameter {
+  id                     Int    @id @default(autoincrement())
+  min_credits            Int    @default(19)
+  max_credits            Int    @default(21)
+  points_per_credit      Int    @default(50)
+  base_points            Int    @default(1000)
+  workshop_credit_cap    Int    @default(4)
+  thesis_credit_deduction Int   @default(4)
+  thesis_point_deduction  Int   @default(200)
+  cis_credit_deduction   Int    @default(2)
+  cis_point_deduction    Int    @default(100)
+  area_interest_penalty  Int    @default(10)
+  prebid_penalty         Int    @default(10)
+  min_enrollment_pct     Int    @default(10)
+
+  @@map("hyperparameters")
+}
